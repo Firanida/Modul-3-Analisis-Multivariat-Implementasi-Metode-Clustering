@@ -1,0 +1,218 @@
+---
+title: Modul 3 Analisis Multivariat dengan Metode Clustering pada Data Global Mental
+  Health Crisis Index 2026
+author: "Khofifah Dwi Sanni El Randi (24031554156), Firda Nurkhairani (24031554209)"
+date: "2026-04-13"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+
+Load Library
+```{r cars}
+library(tidyverse)
+library(cluster)
+library(factoextra)
+library(dbscan)
+library(e1071)
+library(meanShiftR)
+```
+
+Load Data
+```{r pressure}
+df <- read_csv("Tugas Sem 4/Global_Mental_Health_Crisis_Index_2026.csv")
+str(df)
+```
+
+Ambil data Numerik
+```{r ambil_data_numerik}
+data <- df %>%
+  select(where(is.numeric))
+```
+
+Bersihkan data
+```{r cleaning_data}
+data <- na.omit(data)
+data <- data[apply(data, 1, function(x) all(is.finite(x))), ]
+data <- data[, apply(data, 2, var) != 0]
+```
+
+Standarisasi
+```{r standarisasi_data}
+data_scaled <- scale(data)
+```
+
+Cek data
+```{r cek_data}
+sum(is.na(data_scaled))
+sum(is.infinite(data_scaled))
+```
+
+```{r summary_data}
+summary(data)
+```
+
+Menetukan Jumlah Clustering
+Elbow Method
+```{r elbow_method}
+fviz_nbclust(data_scaled, kmeans, method = "wss") +
+  ggtitle("Elbow Method")
+```
+
+Silhouette Method
+```{r silhouette_method}
+fviz_nbclust(data_scaled, kmeans, method = "silhouette") +
+  ggtitle("Silhouette Method")
+```
+
+CLUSTERING
+1. K-Means
+```{r clustering_K-Means}
+set.seed(123)
+kmeans_res <- kmeans(data_scaled, centers = 3, nstart = 25)
+```
+
+2. K-Median
+```{r clustering_K-Median}
+kmedian_res <- pam(data_scaled, k = 3)
+```
+
+3. DBSCAN
+```{r clustering_DBSCAN}
+db_res <- dbscan(data_scaled, 2, 5)
+table(db_res$cluster)
+```
+
+4. Mean Shift
+```{r clustering_mean_shift}
+ms_res <- meanShift(data_scaled)
+```
+
+5. Fuzzy C-Means
+```{r clustering_fuzzy c-means}
+fcm_res <- cmeans(data_scaled, centers = 3)
+```
+
+Evaluasi
+```{r evaluasi}
+dist_mat <- dist(data_scaled)
+
+safe_silhouette <- function(cluster, dist_mat){
+  if(length(unique(cluster)) > 1){
+    sil <- silhouette(cluster, dist_mat)
+    return(mean(sil[,3]))
+  } else {
+    return(NA)
+  }
+}
+```
+
+```{r hitungan_semua_metode}
+score_kmeans <- safe_silhouette(kmeans_res$cluster, dist_mat)
+score_kmedian <- safe_silhouette(kmedian_res$clustering, dist_mat)
+
+# DBSCAN 
+cluster_db <- db_res$cluster
+if(length(unique(cluster_db[cluster_db != 0])) > 1){
+  data_db <- data_scaled[cluster_db != 0, ]
+  dist_db <- dist(data_db)
+  score_db <- mean(silhouette(cluster_db[cluster_db != 0], dist_db)[,3])
+} else {
+  score_db <- NA
+}
+
+# Mean Shift
+score_ms <- safe_silhouette(ms_res$assignment, dist_mat)
+
+# Fuzzy
+cluster_fcm <- apply(fcm_res$membership, 1, which.max)
+score_fcm <- safe_silhouette(cluster_fcm, dist_mat)
+```
+
+Hasil Evaluasi
+```{r hasil_evaluasi}
+results <- data.frame(
+  Method = c("KMeans","KMedian","DBSCAN","MeanShift","FuzzyCMeans"),
+  Silhouette = c(score_kmeans,
+                 score_kmedian,
+                 score_db,
+                 score_ms,
+                 score_fcm)
+)
+
+print(results)
+```
+
+Metode Terbaik
+```{r metode_terbaik}
+best_method <- results[which.max(results$Silhouette), ]
+print(best_method)
+```
+
+ANALISIS DATA EKSPLORATIF 
+Pakai K-Means
+```{r eda_k-means}
+df$cluster <- kmeans_res$cluster
+```
+
+```{r rata-rata_cluster}
+df %>%
+  group_by(cluster) %>%
+  summarise(across(where(is.numeric), \(x) mean(x, na.rm = TRUE)))
+```
+
+Visualisasi
+```{r K-Means}
+pca_res <- prcomp(data_scaled)
+pca_data <- data.frame(pca_res$x[,1:2])
+pca_data$cluster <- factor(kmeans_res$cluster)
+
+ggplot(pca_data, aes(PC1, PC2, color = cluster)) +
+  geom_point(size = 3) +
+  ggtitle("Visualisasi Cluster dengan K-Means") + 
+  theme_minimal()
+```
+
+```{r k-median}
+pca_data$cluster <- factor(kmedian_res$clustering)
+
+ggplot(pca_data, aes(PC1, PC2, color = cluster)) +
+  geom_point(size = 3) +
+  ggtitle("Visualisasi Clustering K-Median") +
+  theme_minimal()
+```
+
+```{r dbscan}
+pca_data$cluster <- factor(db_res$cluster)
+
+ggplot(pca_data, aes(PC1, PC2, color = cluster)) +
+  geom_point(size = 3) +
+  ggtitle("Visualisasi Clustering DBSCAN") +
+  theme_minimal()
+```
+
+```{r mean_shift}
+pca_data$cluster <- factor(ms_res$assignment)
+
+ggplot(pca_data, aes(PC1, PC2, color = cluster)) +
+  geom_point(size = 3) +
+  ggtitle("Visualisasi Clustering Mean Shift") +
+  theme_minimal()
+```
+
+```{r fuzzy_c-means}
+cluster_fcm <- apply(fcm_res$membership, 1, which.max)
+pca_data$cluster <- factor(cluster_fcm)
+
+ggplot(pca_data, aes(PC1, PC2, color = cluster)) +
+  geom_point(size = 3) +
+  ggtitle("Visualisasi Clustering Fuzzy C-Means") +
+  theme_minimal()
+```
+
+```{r scatterplot}
+ggplot(df, aes(x = anxiety_pct, y = depression_pct, color = factor(cluster))) +
+  geom_point(size = 3) +
+  theme_minimal()
+```
